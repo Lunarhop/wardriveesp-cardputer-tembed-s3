@@ -1,0 +1,411 @@
+Only in port: build
+Only in port: dependencies.lock
+diff -ru package/wardrive-bridge-package/source/main/lcd.c port/main/lcd.c
+--- package/wardrive-bridge-package/source/main/lcd.c	2026-11-24 12:33:32.000000000 -0500
++++ port/main/lcd.c	2026-11-30 10:49:42.650000817 -0500
+@@ -42,6 +42,12 @@
+ __attribute__((unused)) static const pins_t PINS_WS147_C5 = { 5, 6, 7, 23, 24, 26, -1, 4 };
+ // LilyGO T-Display C5: write-only panel bus, SCLK 7 / MOSI 9, CS 26, DC 8, reset 23.
+ __attribute__((unused)) static const pins_t PINS_TDC5 = { -1, 9, 7, 26, 8, 23, -1, -1 };
++// M5Stack Cardputer ADV: write-only panel bus, SCLK 36 / MOSI 35, CS 37, DC 34, reset 33. Backlight on 38.
++// The microSD slot is on its own bus (SPI3), not this one.
++__attribute__((unused)) static const pins_t PINS_CARD_ADV = { -1, 35, 36, 37, 34, 33, -1, -1 };
++// LilyGO T-Embed CC1101: panel and microSD / CC1101 share SCLK 11 / MOSI 9 / MISO 10; panel CS 41, DC 16, no reset
++// line (software reset), backlight on 21. The card and the radio stay deselected while the panel runs (see probe).
++__attribute__((unused)) static const pins_t PINS_TEMBED = { 10, 9, 11, 41, 16, -1, -1, -1 };
+ static const pins_t *s_pins = &PINS_C5;
+ #define PIN_MISO     (s_pins->miso)
+ #define PIN_MOSI     (s_pins->mosi)
+@@ -131,6 +137,28 @@
+     { 0x13, 0, {0}, 10 },                 // normal display on
+ };
+ 
++// ST7789, landscape (M5Stack Cardputer ADV's 240x135 ST7789V2): the same register values as INIT_ST7789, but MADCTL
++// 0x68 = MV + MX + RGB, which rotates the frame in the controller (TFT_eSPI's rotation 1 for this panel).
++__attribute__((unused)) static const init_t INIT_CARD_ADV[] = {
++    { 0x01, 0, {0}, 150 },                // software reset
++    { 0x11, 0, {0}, 120 },                // sleep out
++    { 0x36, 1, { 0x68 }, 0 },             // MADCTL: landscape, MX + RGB
++    { 0x3A, 1, { 0x55 }, 0 },             // 16 bits per pixel
++    { 0xB2, 5, { 0x0C, 0x0C, 0x00, 0x33, 0x33 }, 0 },   // porch
++    { 0xB7, 1, { 0x35 }, 0 },             // gate control
++    { 0xBB, 1, { 0x35 }, 0 },             // VCOM
++    { 0xC0, 1, { 0x2C }, 0 },
++    { 0xC2, 1, { 0x01 }, 0 },
++    { 0xC3, 1, { 0x13 }, 0 },             // VRH
++    { 0xC4, 1, { 0x20 }, 0 },             // VDV
++    { 0xC6, 1, { 0x0F }, 0 },             // 60 Hz
++    { 0xD0, 2, { 0xA4, 0xA1 }, 0 },       // power control
++    { 0xE0, 14, { 0xF0, 0x00, 0x04, 0x04, 0x04, 0x05, 0x29, 0x33, 0x3E, 0x38, 0x12, 0x12, 0x28, 0x30 }, 0 },
++    { 0xE1, 14, { 0xF0, 0x07, 0x0A, 0x0D, 0x0B, 0x07, 0x28, 0x33, 0x3E, 0x36, 0x14, 0x14, 0x29, 0x32 }, 0 },
++    { 0x21, 0, {0}, 0 },                  // inversion on
++    { 0x13, 0, {0}, 10 },                 // normal display on
++};
++
+ // ST7796 (Waveshare ESP32-S3-Touch-LCD-3.5, 320x480 IPS): Waveshare's own vendor sequence (its factory firmware's
+ // esp_lcd_st7796), portrait, BGR order, 16-bit color, inverted (IPS).
+ __attribute__((unused)) static const init_t INIT_ST7796[] = {
+@@ -177,6 +205,14 @@
+ // LilyGO T-Display C5: 1.9" 170x320 ST7789, centered at column 35 of the controller's 240; pin 25 powers the backlight.
+ __attribute__((unused)) static const panel_t TDC5 = { "170x320 ST7789", "170x320", 170, 320, 35, 0, 25, false, 40000000,
+                               INIT_ST7789, sizeof(INIT_ST7789) / sizeof(INIT_ST7789[0]) };
++// M5Stack Cardputer ADV: 1.14" 240x135 ST7789V2, landscape. The offsets are the rotation-1 ones (TFT_eSPI's
++// colstart 40 / rowstart 53 for a 135-wide panel); the MADCTL MV bit rotates the frame in the controller.
++__attribute__((unused)) static const panel_t CARD_ADV = { "240x135 ST7789", "240x135", 240, 135, 40, 53, 38, false, 40000000,
++                              INIT_CARD_ADV, sizeof(INIT_CARD_ADV) / sizeof(INIT_CARD_ADV[0]) };
++// LilyGO T-Embed CC1101: 1.9" 170x320 ST7789, the same panel as the T-Display C5 (column 35 of the controller's 240);
++// backlight on 21, no reset line.
++__attribute__((unused)) static const panel_t TEMBED = { "170x320 ST7789", "170x320", 170, 320, 35, 0, 21, false, 40000000,
++                              INIT_ST7789, sizeof(INIT_ST7789) / sizeof(INIT_ST7789[0]) };
+ 
+ static const panel_t *s_panel;
+ /// Either Waveshare 1.47 (C6 or C5): its card slot stays unused.
+@@ -489,6 +525,76 @@
+ #endif
+ }
+ 
++bool lcd_probe_cardputer(bool stored) {
++#if !CONFIG_IDF_TARGET_ESP32S3
++    (void)stored;
++    return false;
++#else
++    if (s_bus) return s_panel == &CARD_ADV;
++    s_pins = &PINS_CARD_ADV;
++    // The panel is write-only (no MISO, so no ID read): its identity is the TCA8418 keyboard on I2C 8/9
++    // (cardputer_probe), or a hand pick. The bus opens on the pick alone when the panel select has no pull-up.
++    if (!bus_open("cardputer lcd", false, stored)) {
++        snprintf(s_probe_note, sizeof(s_probe_note), "cardputer lcd: bus gate closed");
++        s_pins = &PINS_C5;
++        return false;
++    }
++    // Hardware reset on 33; the panel takes its software reset from the init list.
++    gpio_set_direction(PIN_RST, GPIO_MODE_OUTPUT);
++    gpio_set_level(PIN_RST, 1); esp_rom_delay_us(1000);
++    gpio_set_level(PIN_RST, 0); esp_rom_delay_us(10000);
++    gpio_set_level(PIN_RST, 1); vTaskDelay(pdMS_TO_TICKS(120));
++    if (add_device(CARD_ADV.hz, false) != ESP_OK) { bus_release(); s_pins = &PINS_C5; return false; }
++    ESP_LOGI(TAG, "cardputer lcd probe: %s", stored ? "identity proven, driving the panel" : "no identity, not driven");
++    snprintf(s_probe_note, sizeof(s_probe_note), "cardputer -> %s", stored ? "stored" : "none");
++    s_panel = &CARD_ADV;
++    return true;
++#endif
++}
++
++bool lcd_probe_tembed(bool stored) {
++#if !CONFIG_IDF_TARGET_ESP32S3
++    (void)stored;
++    return false;
++#else
++    if (s_bus) return s_panel == &TEMBED;
++    s_pins = &PINS_TEMBED;
++    if (!bus_open("tembed lcd", false, stored)) {
++        snprintf(s_probe_note, sizeof(s_probe_note), "tembed lcd: bus gate closed");
++        s_pins = &PINS_C5;
++        return false;
++    }
++    // The CC1101 (CS 12) and the microSD slot (CS 13) share this bus: hold both deselected while the panel runs.
++    // WardriveESP never talks to either; the card is simply not mounted on this board.
++    gpio_set_direction(12, GPIO_MODE_OUTPUT);
++    gpio_set_level(12, 1);
++    gpio_set_direction(13, GPIO_MODE_OUTPUT);
++    gpio_set_level(13, 1);
++    // No reset line: the panel takes its software reset from the init list. The ST7789 answers its ID on the bus's
++    // one data line (3-wire on MOSI), when it answers at all.
++    uint8_t r[4] = {0};
++    bool ok = false;
++    if (add_device(CLK_READ_HZ / 2, true) == ESP_OK) {
++        read_reg(0xDA, r, 1, true);
++        uint8_t id1 = r[0];
++        read_reg(0x04, r, 4, true);
++        uint32_t raw = (uint32_t)r[0] << 24 | (uint32_t)r[1] << 16 | (uint32_t)r[2] << 8 | r[3];
++        uint32_t id = (raw >> 7) & 0xFFFFFF;
++        ok = id1 == 0x85 || (id >> 16) == 0x85;   // an ST7789 that answers
++        ESP_LOGI(TAG, "tembed lcd probe: RDID1 %02x, RDDID raw %08lx (id %06lx)", id1, (unsigned long)raw, (unsigned long)id);
++        snprintf(s_probe_note, sizeof(s_probe_note), "tembed id1=%02x rddid=%08lx", id1, (unsigned long)raw);
++    }
++    ESP_LOGI(TAG, "tembed lcd probe: %s", ok ? "ST7789" : stored ? "no ID read, stored identity says T-Embed" : "none");
++    {
++        size_t k = strlen(s_probe_note);
++        snprintf(s_probe_note + k, sizeof(s_probe_note) - k, " -> %s", ok ? "id" : stored ? "stored" : "none");
++    }
++    if ((!ok && !stored) || add_device(TEMBED.hz, false) != ESP_OK) { bus_release(); s_pins = &PINS_C5; return false; }
++    s_panel = &TEMBED;
++    return true;
++#endif
++}
++
+ bool lcd_probe_tdisplay_c5(void) {
+ #if !CONFIG_IDF_TARGET_ESP32C5
+     return false;
+@@ -904,16 +1010,20 @@
+     if (s_io) { render_io(f); return; }   // no card on its bus: nothing to share it with
+ #endif
+     int w = s_panel->w;
+-    for (int k = 0; k < s_panel->h / SH; k++) {
++    for (int k = 0; k * SH < s_panel->h; k++) {
+         int y0 = k * SH;
++        int rows = s_panel->h - y0 < SH ? s_panel->h - y0 : SH;   // the last strip may be short (a 135-row panel)
+         lcd_draw_strip(s_strip, y0, f);
+         uint32_t h = 2166136261u;
+         const uint32_t *px = (const uint32_t *)s_strip;
+         for (int i = 0; i < w * SH / 2; i++) h = (h ^ px[i]) * 16777619u;
+         if (h == s_hash[k]) continue;
+         if (lock) lcd_bus_lock();
+-        window(y0, y0 + SH - 1);
+-        if (send(true, s_strip, (size_t)w * SH * 2) == ESP_OK) s_hash[k] = h;
++        // The window is set in the framebuffer's own coordinates, and the strip is sent row-major as drawn. For a
++        // landscape panel the MADCTL MV bit does the rotation in the controller (TFT_eSPI / LovyanGFX do the same
++        // for this panel: MADCTL 0x68, window in logical coordinates, no transposed data).
++        window(y0, y0 + rows - 1);
++        if (send(true, s_strip, (size_t)w * rows * 2) == ESP_OK) s_hash[k] = h;
+         if (lock) lcd_bus_unlock();
+     }
+ }
+diff -ru package/wardrive-bridge-package/source/main/lcd.h port/main/lcd.h
+--- package/wardrive-bridge-package/source/main/lcd.h	2026-11-24 12:33:32.000000000 -0500
++++ port/main/lcd.h	2026-11-30 10:49:45.672000923 -0500
+@@ -64,6 +64,12 @@
+ /// when the FT6336 touch chip, the AXP2101 power chip and the TCA9554 expander all answer with their own IDs. Never
+ /// touches a screen pin unless they do. Keeps the I2C bus (touch, battery) and the panel when it is one.
+ bool lcd_probe_ws35(void);
++/// M5Stack Cardputer ADV check (ESP32-S3): only when its TCA8418 keyboard answers on I2C 8/9, or the board was
++/// picked by hand. Its 240x135 ST7789V2 is driven landscape (MADCTL 0x68). No panel ID: the bus is write-only.
++bool lcd_probe_cardputer(bool stored);
++/// LilyGO T-Embed CC1101 check (ESP32-S3): only when its BQ25896 charger answers on I2C 8/18, or the board was
++/// picked by hand. Its 170x320 ST7789, no reset line, ID read 3-wire on MOSI.
++bool lcd_probe_tembed(bool stored);
+ /// The S3 3.5's battery through its AXP2101: false when no battery is connected (or on any other board).
+ bool lcd_battery(int *pct, int *mv);
+ /// What a touch on the screen asks for (touch boards only); the firmware acts on it so the LED and the saved
+diff -ru package/wardrive-bridge-package/source/main/lcd_draw.c port/main/lcd_draw.c
+--- package/wardrive-bridge-package/source/main/lcd_draw.c	2026-11-24 12:33:32.000000000 -0500
++++ port/main/lcd_draw.c	2026-11-30 10:44:21.246989550 -0500
+@@ -577,8 +577,8 @@
+     hgrad(0, 19, W, 1, C_CYAN, C_MAG);
+     int pulse = linked ? 16 : (int)((f->now / 90) % 16);
+     if (!linked && pulse > 8) pulse = 16 - pulse;
+-    circle(118, 9, 6, 0, lc, linked ? 4 : pulse / 2);
+-    circle(118, 9, 3, 0, lc, linked ? 16 : 8 + pulse);
++    circle(W - 10, 9, 6, 0, lc, linked ? 4 : pulse / 2);
++    circle(W - 10, 9, 3, 0, lc, linked ? 16 : 8 + pulse);
+ 
+     // What the board is doing, in a pill like the big screens' (in the link's color).
+     const char *state = st->usb ? "USB" : st->ble ? "BLUETOOTH" : col ? "SAVING TO SD" :
+@@ -595,8 +595,8 @@
+     text(&font_small, 4, 52, big_label, col ? C_MAG : C_DIM);
+     if (linked || col) {
+         snprintf(b, sizeof(b), "%s%s %s", o, ou, col ? "NEAR" : "SENT");
+-        if (text_w(&font_small, b, 0) > 124 - 4 - text_w(&font_small, big_label, 0) - 6) snprintf(b, sizeof(b), "%s%s", o, ou);
+-        text_r(&font_small, 124, 52, b, C_DIM);
++        if (text_w(&font_small, b, 0) > W - 4 - 4 - text_w(&font_small, big_label, 0) - 6) snprintf(b, sizeof(b), "%s%s", o, ou);
++        text_r(&font_small, W - 4, 52, b, C_DIM);
+     }
+     const char *bu = count_short(b, sizeof(b), col ? f->run : f->live);
+     const lcd_font_t *nf = count_w(&font_big, b, bu) <= W - 8 ? &font_big : count_w(&font_num, b, bu) <= W - 8 ? &font_num : &font_head;
+@@ -620,12 +620,13 @@
+     b[0] = 0;
+     if (st->captures) snprintf(b, sizeof(b), "%lu CAP", (unsigned long)st->captures);
+     else if (!strcmp(st->mode, "BT")) { snprintf(b, sizeof(b), "%lu DEV", (unsigned long)st->bt_devices); rc = C_BLUE; }
+-    if (b[0] && 124 - text_w(&font_small, b, 0) > worst + 6) text_r(&font_small, 124, 102, b, rc);
++    if (b[0] && W - 4 - text_w(&font_small, b, 0) > worst + 6) text_r(&font_small, W - 4, 102, b, rc);
+ 
+     const int sb = 125, top = 21;
+     fill(2, sb + 1, W - 4, 1, C_EDGE);
+     for (int i = 0; i < LCD_ACT_N; i++) {
+         int x = i < 14 ? 3 + i * 3 : 49 + (i - 14) * 27 / 10;
++        if (W > 160) x = 3 + (x - 3) * (W - 6) / 121;   // a wide panel (Cardputer): spread the bars across it
+         int h = f->act[i] * top / 250;
+         if (i == f->cur) { if (h < 4) h = 4; vgrad(x, sb - h, 2, h, C_YEL, C_AMBER); }
+         else if (f->act[i] < 6) fill(x, sb - 1, 2, 1, C_FAINT);
+diff -ru package/wardrive-bridge-package/source/main/wardrive_bridge.c port/main/wardrive_bridge.c
+--- package/wardrive-bridge-package/source/main/wardrive_bridge.c	2026-11-24 12:33:32.000000000 -0500
++++ port/main/wardrive_bridge.c	2026-11-30 12:11:46.825173428 -0500
+@@ -2609,7 +2609,8 @@
+ typedef enum { BOARD_NONE = 0, BOARD_CRUMB, BOARD_GHOSTBOARD, BOARD_POLTERGEIST,
+                BOARD_BISCUIT_PRO, BOARD_BISCUIT_ULTRA, BOARD_BISCUIT_DUAL, BOARD_KOKO_V8,
+                BOARD_MINI_V3, BOARD_AWOK_DUAL_C5, BOARD_WS_C6_LCD147,
+-               BOARD_WS_C5_LCD147, BOARD_WS_S3_TOUCH35, BOARD_LILYGO_TDISPLAY_C5 } board_t;
++               BOARD_WS_C5_LCD147, BOARD_WS_S3_TOUCH35, BOARD_LILYGO_TDISPLAY_C5,
++               BOARD_CARDPUTER_ADV, BOARD_TEMBED_CC1101 } board_t;
+ typedef struct { const char *id, *name; int led_gpio, pixels; } board_def_t;
+ static const board_def_t BOARDS[] = {
+     [BOARD_NONE]          = { NULL, "generic", -1, 0 },
+@@ -2637,6 +2638,12 @@
+     [BOARD_WS_S3_TOUCH35] = { "waveshare_s3_touch_lcd35", "Waveshare ESP32-S3-Touch-LCD-3.5", -1, 0 },
+     // LilyGO T-Display C5: ESP32-C5, 1.9" 170x320 ST7789, AXP2602 gauge + CST816 touch on I2C 2 / 3, no LED ring
+     [BOARD_LILYGO_TDISPLAY_C5] = { "lilygo_tdisplay_c5", "LilyGO T-Display C5", -1, 0 },
++    // M5Stack Cardputer ADV: ESP32-S3, told apart by its TCA8418 keyboard on I2C 8/9 (cardputer_probe). 240x135
++    // ST7789V2 screen, no LED.
++    [BOARD_CARDPUTER_ADV] = { "cardputer_adv", "M5Stack Cardputer ADV", -1, 0 },
++    // LilyGO T-Embed CC1101: ESP32-S3, told apart by its BQ25896 charger on I2C 8/18 (tembed_probe). 170x320
++    // ST7789 screen, no LED.
++    [BOARD_TEMBED_CC1101] = { "tembed_cc1101", "LilyGO T-Embed CC1101", -1, 0 },
+ };
+ static board_t s_board = BOARD_NONE;
+ static bool board_is_awok(void) { return s_board == BOARD_AWOK_DUAL_C5; }
+@@ -3090,6 +3097,7 @@
+     return false;
+ }
+ 
++
+ /// True when the battery gauge answers; it stays open for battery_read.
+ static bool crumb_gauge_probe(void) {
+     if (!i2c_pulled_up(CRUMB_SDA, CRUMB_SCL)) return false;
+@@ -3128,6 +3136,80 @@
+ }
+ #endif
+ 
++#if CONFIG_IDF_TARGET_ESP32S3
++#define CARDPUTER_SDA 8
++#define CARDPUTER_SCL 9
++#define TCA8418_ADDR  0x34
++#define TEMBED_SDA 8
++#define TEMBED_SCL 18
++#define BQ25896_ADDR 0x6B
++#define BQ27220_ADDR 0x55
++
++/// Both lines read high with a pull-down on: the bus is there and pulled up. (The stock i2c_pulled_up is only
++/// compiled for the C5 build, so the S3 probes have their own copy.)
++static bool i2c_lines_pulled_up(int sda, int scl) {
++    gpio_config_t io = { .pin_bit_mask = (1ULL << sda) | (1ULL << scl), .mode = GPIO_MODE_INPUT,
++                         .pull_down_en = GPIO_PULLDOWN_ENABLE };
++    gpio_config(&io);
++    esp_rom_delay_us(50);
++    bool up = gpio_get_level(sda) && gpio_get_level(scl);
++    gpio_reset_pin(sda);
++    gpio_reset_pin(scl);
++    return up;
++}
++
++/// The Cardputer ADV's TCA8418 keyboard controller on I2C 8/9: the one part no other supported S3 board has on
++/// those pins. Input-only until it answers; the bus is closed again either way (nothing on it is read later).
++static bool cardputer_probe(void) {
++    if (!i2c_lines_pulled_up(CARDPUTER_SDA, CARDPUTER_SCL)) {
++        ESP_LOGI(TAG, "Cardputer ADV probe: I2C 8/9 not pulled up");
++        return false;
++    }
++    i2c_master_bus_handle_t bus = NULL;
++    i2c_master_bus_config_t bc = { .i2c_port = -1, .sda_io_num = CARDPUTER_SDA, .scl_io_num = CARDPUTER_SCL,
++                                   .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7 };
++    if (i2c_new_master_bus(&bc, &bus) != ESP_OK) return false;
++    bool ok = i2c_master_probe(bus, TCA8418_ADDR, 50) == ESP_OK;
++    uint8_t cfg = 0;
++    if (ok) {
++        // A read of the CFG register, to be sure it answers reads and not just the probe.
++        i2c_master_dev_handle_t d = NULL;
++        i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = TCA8418_ADDR,
++                                   .scl_speed_hz = 100000 };
++        uint8_t reg = 0x01;
++        ok = i2c_master_bus_add_device(bus, &dc, &d) == ESP_OK &&
++             i2c_master_transmit_receive(d, &reg, 1, &cfg, 1, 50) == ESP_OK;
++        if (d) i2c_master_bus_rm_device(d);
++    }
++    i2c_del_master_bus(bus);
++    gpio_reset_pin(CARDPUTER_SDA);
++    gpio_reset_pin(CARDPUTER_SCL);
++    ESP_LOGI(TAG, "Cardputer ADV probe: TCA8418 on I2C 8/9 %s (CFG %02x)", ok ? "answered" : "not found", cfg);
++    return ok;
++}
++
++/// The T-Embed CC1101's BQ25896 charger (or its BQ27220 fuel gauge) on I2C 8/18: no other supported S3 board has
++/// either on those pins. Input-only until one answers; the bus is closed again either way.
++static bool tembed_probe(void) {
++    if (!i2c_lines_pulled_up(TEMBED_SDA, TEMBED_SCL)) {
++        ESP_LOGI(TAG, "T-Embed probe: I2C 8/18 not pulled up");
++        return false;
++    }
++    i2c_master_bus_handle_t bus = NULL;
++    i2c_master_bus_config_t bc = { .i2c_port = -1, .sda_io_num = TEMBED_SDA, .scl_io_num = TEMBED_SCL,
++                                   .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7 };
++    if (i2c_new_master_bus(&bc, &bus) != ESP_OK) return false;
++    bool has_chg = i2c_master_probe(bus, BQ25896_ADDR, 50) == ESP_OK;
++    bool has_gauge = i2c_master_probe(bus, BQ27220_ADDR, 50) == ESP_OK;
++    i2c_del_master_bus(bus);
++    gpio_reset_pin(TEMBED_SDA);
++    gpio_reset_pin(TEMBED_SCL);
++    ESP_LOGI(TAG, "T-Embed probe: BQ25896 %s, BQ27220 %s on I2C 8/18",
++             has_chg ? "answered" : "not found", has_gauge ? "answered" : "not found");
++    return has_chg || has_gauge;
++}
++#endif
++
+ /// A pin the board's own hardware uses, so a GPS probe must leave it alone (the Crumb's gauge bus).
+ static bool board_pin_busy(int gpio) {
+ #if CONFIG_IDF_TARGET_ESP32C5
+@@ -3236,7 +3318,7 @@
+ #elif CONFIG_IDF_TARGET_ESP32C6
+     BOARD_GHOSTBOARD, BOARD_WS_C6_LCD147,
+ #elif CONFIG_IDF_TARGET_ESP32S3
+-    BOARD_WS_S3_TOUCH35,
++    BOARD_CARDPUTER_ADV, BOARD_TEMBED_CC1101, BOARD_WS_S3_TOUCH35,
+ #endif
+     BOARD_NONE,
+ };
+@@ -3299,10 +3381,14 @@
+ 
+ #if CONFIG_IDF_TARGET_ESP32S3
+ static bool s_has_ws35;   // the S3 3.5's touch, power and expander chips answered on I2C 8/7
++static bool s_has_cardputer;   // the Cardputer ADV's TCA8418 keyboard answered on I2C 8/9
++static bool s_has_tembed;      // the T-Embed CC1101's BQ25896 charger answered on I2C 8/18
+ #endif
+ 
+ static board_t board_detect(void) {
+ #if CONFIG_IDF_TARGET_ESP32S3
++    if (s_has_cardputer) return BOARD_CARDPUTER_ADV;
++    if (s_has_tembed) return BOARD_TEMBED_CC1101;
+     if (s_has_ws35) return BOARD_WS_S3_TOUCH35;
+ #endif
+ #if CONFIG_IDF_TARGET_ESP32C6
+@@ -3466,7 +3552,8 @@
+         // hardware (no firmware updates). It says board=generic, which every app counts as ours, and its real id as
+         // model= (read only when board= is missing). board_name= still names it.
+         bool newer = b == &BOARDS[BOARD_WS_C6_LCD147] || b == &BOARDS[BOARD_WS_C5_LCD147] ||
+-                     b == &BOARDS[BOARD_WS_S3_TOUCH35] || b == &BOARDS[BOARD_LILYGO_TDISPLAY_C5];
++                     b == &BOARDS[BOARD_WS_S3_TOUCH35] || b == &BOARDS[BOARD_LILYGO_TDISPLAY_C5] ||
++                     b == &BOARDS[BOARD_CARDPUTER_ADV] || b == &BOARDS[BOARD_TEMBED_CC1101];
+         int n = newer ? snprintf(caps, sizeof(caps), "board=generic model=%s board_name=", b->id)
+                       : snprintf(caps, sizeof(caps), "board=%s board_name=", b->id);
+         int start = n;
+@@ -3509,6 +3596,8 @@
+ #endif
+ #if CONFIG_IDF_TARGET_ESP32S3
+         if (picked == BOARD_WS_S3_TOUCH35) s_has_ws35 = lcd_probe_ws35();
++        else if (picked == BOARD_CARDPUTER_ADV) s_has_cardputer = lcd_probe_cardputer(true);
++        else if (picked == BOARD_TEMBED_CC1101) s_has_tembed = lcd_probe_tembed(true);
+ #endif
+     } else {
+ #if CONFIG_IDF_TARGET_ESP32C5
+@@ -3540,7 +3629,11 @@
+     if (!s_is_ghost) s_has_ws = lcd_probe_waveshare(stored_board_is("waveshare_c6_lcd147"));
+ #endif
+ #if CONFIG_IDF_TARGET_ESP32S3
+-    s_has_ws35 = lcd_probe_ws35();
++    // Cardputer ADV first (keyboard on I2C 8/9), then the T-Embed (charger on 8/18), then the WS35 (8/7). Each
++    // probe only drives screen pins once its own fingerprint answers.
++    s_has_cardputer = cardputer_probe() && lcd_probe_cardputer(true);
++    if (!s_has_cardputer) s_has_tembed = tembed_probe() && lcd_probe_tembed(true);
++    if (!s_has_cardputer && !s_has_tembed) s_has_ws35 = lcd_probe_ws35();
+ #endif
+     }
+     s_board = picked != BOARD_NONE ? picked : board_detect();
+@@ -3606,6 +3699,18 @@
+         nvs_handle_t h;   // no ring to load it: the screen takes the saved stealth setting itself
+         uint8_t v;
+         if (nvs_open("iosesp", NVS_READONLY, &h) == ESP_OK) {
++            if (nvs_get_u8(h, "ledstealth", &v) == ESP_OK) { s_led_stealth = v != 0; lcd_set_stealth(s_led_stealth); }
++            nvs_close(h);
++        }
++    }
++    if (s_board == BOARD_CARDPUTER_ADV || s_board == BOARD_TEMBED_CC1101) {
++        lcd_start(b->name, FW_VERSION, lcd_fill);
++        // The T-Embed's encoder button (GPIO 0) pages the dashboard, like the T-Display C5's buttons. The
++        // Cardputer's keyboard is not wired up: page 0 is the dashboard.
++        if (s_board == BOARD_TEMBED_CC1101 && lcd_buttons_start(0, -1)) lcd_set_touch_handler(on_touch);
++        nvs_handle_t h;   // no ring to load it: the screen takes the saved stealth setting itself
++        uint8_t v;
++        if (nvs_open("iosesp", NVS_READONLY, &h) == ESP_OK) {
+             if (nvs_get_u8(h, "ledstealth", &v) == ESP_OK) { s_led_stealth = v != 0; lcd_set_stealth(s_led_stealth); }
+             nvs_close(h);
+         }
+Only in port: managed_components
+Only in port: sdkconfig
