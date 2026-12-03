@@ -35,6 +35,20 @@ esptool.py --chip esp32s3 merge_bin -o wardrive-bridge-merged.bin --flash_mode d
 Flash it at `0x0`. The full change against stock 1.7.12 is in
 `wardriveesp-1.7.12-cardputer-tembed.patch` (4 files).
 
+## v2 — T-Embed power off (1.7.12-adv-tembed.2)
+
+The T-Embed has no power button, so v2 adds a software power off on its encoder
+button (GPIO 0): hold the encoder **3 s** and the board drops into deep sleep
+(the screen goes dark); press the encoder once to wake it. Wake is a fresh boot,
+so the phone must re-link to Wardrive Go afterwards — and if Launcher is
+installed it boots into Launcher, which auto-starts the last firmware. Tap still
+pages the dashboard and a 1.2 s hold still toggles stealth. The wake uses GPIO 0
+itself (verified on hardware: the wake boots the app, not download mode), and
+before sleeping the panel is put to sleep (SLPIN) so it draws ~5 µA instead of
+~0.5 mA. The Cardputer ADV is unaffected: it never starts the button task, so
+the new code is dormant in its binary. The full change against stock 1.7.12 is
+in `wardriveesp-1.7.12-adv-tembed-v2.patch` (4 files, supersedes the v1 patch).
+
 ## What changed (against stock 1.7.12)
 
 - `main/lcd.c` / `main/lcd.h` — `INIT_CARD_ADV` (ST7789, MADCTL 0x68 = MV+MX+RGB, TFT_eSPI
@@ -43,7 +57,10 @@ Flash it at `0x0`. The full change against stock 1.7.12 is in
   offsets 40/53) and `TEMBED` (170x320, offset 35) panels, `lcd_probe_cardputer()` /
   `lcd_probe_tembed()` (the T-Embed probe holds the CC1101 CS 12 and microSD CS 13 high, since
   they share the panel's bus), and `render()` now sends the last partial strip (135 rows is
-  not a multiple of the 8-row strip).
+  not a multiple of the 8-row strip). `power_off_gpio()` (v2) generalises the deep-sleep
+  power off to the GPIO that triggered it, with a 3 s hold on the next button; the T-Embed's
+  encoder (GPIO 0) is its power off and its wake, and the panel is put to sleep (SLPIN)
+  before sleeping — see the v2 section above.
 - `main/lcd_draw.c` — `mini_dashboard` positions the status dot, right-aligned text and the
   activity bars from the panel width, so the 240-wide Cardputer fills its screen; identical
   output at 128 wide, so the Marauder Mini is unchanged.
